@@ -6,11 +6,15 @@ local LP = Players.LocalPlayer
 local isPhone = UIS.TouchEnabled and not UIS.KeyboardEnabled
 
 local cfg = {
-    farm = false, speed = 461, mode = "Old (fastest)", yOffset = 0,
+    farm = false, speed = 398, mode = "Experimental", yOffset = -9.5,
     antiAfk = true,          -- по умолчанию включён
     afkSpace = 600,          -- пробел раз в 10 минут
     idleReset = 5,           -- как часто обнулять idle-таймер, сек
 }
+
+-- Experimental: держим скорость из слайдера (без авто-разгонов) и весь цикл спамим
+-- ClaimRiverResultsGold. Теория: на ручной скорости сервер не скипает стадии, и claim
+-- забирает gold с каждой зоны подряд, а не только там, где успеешь остановиться.
 
 -- Experimental — это Old, но на один вейпоинт дальше и с ресетом без паузы.
 -- Поэтому «быстрый» профиль общий у Old и Experimental.
@@ -77,26 +81,7 @@ local farmTog = Tabs.Farm:Toggle({
     Callback = function(v) cfg.farm = v end,
 })
 
-Tabs.Farm:Section({ Title = "Settings" })
-local speedSld = Tabs.Farm:Slider({
-    Title = "Fly speed",
-    Description = "Studs per second",
-    Min = 20,
-    Max = 461,
-    Value = 461,
-    Format = "%.0f",
-    Callback = function(v) cfg.speed = v end,
-})
-local modeDrop = Tabs.Farm:Dropdown({
-    Title = "Mode",
-    Description = "New is slower but safer, Old is the fastest route, Experimental goes one waypoint further",
-    Values = { "Old (fastest)", "Experimental", "New" },
-    Value = "Old (fastest)",
-    Callback = function(v)
-        cfg.mode = v
-        cfg.yOffset = (v == "New") and 0 or -9.5
-    end,
-})
+-- Speed and mode are fixed to Experimental / 398 for this build. No Settings UI.
 
 -- Rates -----------------------------------------------------------------
 Tabs.Rates:Section({ Title = "Gold" })
@@ -263,6 +248,21 @@ local WAYPOINTS = {
 }
 local CHEST = Vector3.new(-55.7, -356, 9492)
 
+-- Точки «концов» локаций для Experimental-фарма (X=-40, Y=100). Прилетаем, включаем
+-- спам claim, ждём роста gold, выключаем и летим к следующей. После последней — ресет.
+local EXP_ZONES = {
+    Vector3.new(-40, 100, 1330),
+    Vector3.new(-40, 100, 2080),
+    Vector3.new(-40, 100, 2850),
+    Vector3.new(-40, 100, 3630),
+    Vector3.new(-40, 100, 4400),
+    Vector3.new(-40, 100, 5155),
+    Vector3.new(-40, 100, 5930),
+    Vector3.new(-40, 100, 6700),
+    Vector3.new(-40, 100, 7460),
+    Vector3.new(-40, 100, 8234),
+}
+
 local function hrp() local c = LP.Character return c and c:FindFirstChild("HumanoidRootPart") end
 local function noclipOn()
     local c = LP.Character
@@ -325,6 +325,13 @@ local function gold()
     return tonumber(g and g.Text) or nil
 end
 
+-- точное значение золота из Data (надёжнее текста в GUI)
+local function goldValue()
+    local d = LP:FindFirstChild("Data")
+    local g = d and d:FindFirstChild("Gold")
+    return g and g.Value or nil
+end
+
 task.spawn(function()
     local lastG = gold()
     local lastP = nil
@@ -359,6 +366,25 @@ task.spawn(function()
         local p = h and h.Position or nil
         if p and lastP and (p - lastP).Magnitude > 500 then print("[BABFT] TELEPORT") end
         if p then lastP = p end
+    end
+end)
+
+-- Experimental-фарм управляется строго по зонам внутри основного цикла:
+-- прилетели на зону -> включили спам claim -> gold вырос -> выключили и летим дальше.
+-- Никакого непрерывного фонового спама (он ловил gold в воздухе и сбивал логику).
+local claimSpam = { on = false, fired = 0 }
+task.spawn(function()
+    while alive() do
+        if claimSpam.on then
+            local remote = workspace:FindFirstChild("ClaimRiverResultsGold")
+            if remote then
+                pcall(function() remote:FireServer() end)
+                claimSpam.fired = claimSpam.fired + 1
+            end
+            task.wait(0.12)
+        else
+            task.wait(0.05)
+        end
     end
 end)
 
@@ -418,44 +444,74 @@ task.spawn(function()
                     if not fastMode() then task.wait(0.2) end
                 end
                 if not fastMode() then flyTo(Vector3.new(-54, 27, 300), cfg.speed) end
-                local stageT0 = nil
-                -- Old останавливается за два вейпоинта до конца, Experimental
-                -- проходит ещё один
-                local stopAt = isExperimental() and #WAYPOINTS or (#WAYPOINTS - 1)
-                for i, wp in ipairs(WAYPOINTS) do
-                    if not alive() or not cfg.farm then break end
-                    if fastMode() and i >= stopAt then break end
-                    local sp = cfg.speed
-                    if fastMode() then
-                        if i >= #WAYPOINTS - 2 then
-                            sp = 555
-                        elseif i <= 2 then
-                            sp = 1400
-                        else
-                            if stageT0 == nil then stageT0 = os.clock() end
-                            if os.clock() - stageT0 < 2 then sp = cfg.speed * 0.9 end
+                if isExperimental() then
+                    -- ===== Experimental: state-machine по зонам =====
+                    -- Спам claim НЕ выключается в полёте: у сервера есть кулдаун на claim,
+                    -- и каждый тик, потраченный без спама, — потерянное золото. Поэтому
+                    -- спам идёт непрерывно, а снимок "до" берётся ПЕРЕД вылетом, чтобы
+                    -- раннее начисление в полёте сразу засчитывалось и не ломало ожидание.
+                    claimSpam.on = true
+                    local lastZonePaid = false
+                    for i, zone in ipairs(EXP_ZONES) do
+                        if not alive() or not cfg.farm then break end
+                        local before = goldValue()    -- снимок ДО полёта
+                        flyTo(zone, cfg.speed)        -- скорость строго из слайдера
+                        if not alive() or not cfg.farm then break end
+                        local t0 = os.clock()
+                        local isLast = i == #EXP_ZONES
+                        -- Последнюю зону НЕ ограничиваем таймаутом: ресет разрешён
+                        -- только после фактического прироста gold на этой локации.
+                        while alive() and cfg.farm and (isLast or os.clock() - t0 < 6) do
+                            local now = goldValue()
+                            if before and now and now > before then
+                                if isLast then lastZonePaid = true end
+                                break
+                            end
+                            task.wait(0.05)
                         end
+                        if isLast and not lastZonePaid then break end
                     end
-                    sp = sp * (1.0144 ^ i)
-                    flyTo(wp, sp)
-                    if i <= 3 then task.wait(0.06)
-                    elseif i < 5 then task.wait(0.17)
-                    elseif i >= #WAYPOINTS - 1 then task.wait(0.17 * (0.603 ^ (#WAYPOINTS - i)))
-                    else task.wait(0.17 * (0.914 ^ (i - 4))) end
-                end
-                if fastMode() and alive() and cfg.farm then
-                    local h2 = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
-                    if h2 then
-                        local okL = pcall(function() LP:LoadCharacter() end)
-                        if not okL then pcall(function() h2.Health = 0 end) end
-                    end
-                    if isExperimental() then
-                        -- Experimental не ждёт фиксированную паузу: только респавн
+                    if alive() and cfg.farm and lastZonePaid then
+                        local h2 = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+                        if h2 then
+                            local okL = pcall(function() LP:LoadCharacter() end)
+                            if not okL then pcall(function() h2.Health = 0 end) end
+                        end
                         waitRespawn()
-                    else
+                    end
+                    claimSpam.on = false
+                else
+                    local stageT0 = nil
+                    -- Old останавливается за два вейпоинта до конца
+                    local stopAt = #WAYPOINTS - 1
+                    for i, wp in ipairs(WAYPOINTS) do
+                        if not alive() or not cfg.farm then break end
+                        if fastMode() and i >= stopAt then break end
+                        local sp = cfg.speed
+                        if fastMode() then
+                            if i >= #WAYPOINTS - 2 then
+                                sp = 555
+                            elseif i <= 2 then
+                                sp = 1400
+                            else
+                                if stageT0 == nil then stageT0 = os.clock() end
+                                if os.clock() - stageT0 < 2 then sp = cfg.speed * 0.9 end
+                            end
+                            sp = sp * (1.0144 ^ i)
+                        end
+                        flyTo(wp, sp)
+                        if i <= 3 then task.wait(0.06)
+                        elseif i < 5 then task.wait(0.17)
+                        elseif i >= #WAYPOINTS - 1 then task.wait(0.17 * (0.603 ^ (#WAYPOINTS - i)))
+                        else task.wait(0.17 * (0.914 ^ (i - 4))) end
+                    end
+                    if fastMode() and alive() and cfg.farm then
+                        local h2 = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+                        if h2 then
+                            local okL = pcall(function() LP:LoadCharacter() end)
+                            if not okL then pcall(function() h2.Health = 0 end) end
+                        end
                         task.wait(2)
-                        -- 2 с не всегда хватает: сервер может ещё держать труп,
-                        -- и цикл улетал трупом вместо нового персонажа
                         waitAlive(6)
                     end
                 end
