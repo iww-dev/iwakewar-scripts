@@ -1169,7 +1169,7 @@ function Lib:CreateWindow(cfg)
             local w = pop.AbsoluteSize.X
             local st = pop:FindFirstChildOfClass("UIStroke")
             if st then tween(st, 0.12, { Transparency = 1 }) end
-            for _, row in ipairs(pop:GetChildren()) do
+            for _, row in ipairs(pop:GetDescendants()) do
                 if row:IsA("TextButton") then tween(row, 0.1, { TextTransparency = 1 }) end
             end
             tween(pop, 0.13, { Size = UDim2.fromOffset(w, 0) })
@@ -1181,10 +1181,22 @@ function Lib:CreateWindow(cfg)
         return openPopup ~= nil and openPopupAnchor == anchor
     end
 
-    local function showPopup(anchor, items, current, onPick)
+    local function dropdownText(value, multi)
+        if not multi then return tostring(value or "") end
+        if type(value) ~= "table" then return tostring(value or "") end
+        if #value == 0 then return "None" end
+        if #value == 1 then return tostring(value[1]) end
+        return string.format("%d selected", #value)
+    end
+
+    local function showPopup(anchor, items, current, onPick, multi, exclusive)
         closePopup(true)
+        if multi and type(current) ~= "table" then current = { current } end
+        local exclusiveSet = {}
+        for _, value in ipairs(exclusive or {}) do exclusiveSet[value] = true end
         local popW = math.max(anchor.AbsoluteSize.X, 130)
-        local popH = #items * 26 + math.max(0, #items - 1) + 8
+        local contentH = #items * 26 + math.max(0, #items - 1) + 8
+        local popH = math.min(contentH, 260)
         local pop = new("Frame", {
             BackgroundColor3 = P.card,
             BackgroundTransparency = 0.03,
@@ -1206,50 +1218,92 @@ function Lib:CreateWindow(cfg)
             numberSeq({ { 0, 0.05 }, { 0.6, 0.35 }, { 1, 0.62 } }))
         rimLight(pop, 1, 0.93, 1, 3)
         padAll(pop, 4, 4, 4, 4)
-        listLayout(pop, 1)
+        local scroll = new("ScrollingFrame", {
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            Size = UDim2.new(1, 0, 1, 0),
+            CanvasSize = UDim2.new(),
+            AutomaticCanvasSize = Enum.AutomaticSize.Y,
+            ScrollBarThickness = 4,
+            ScrollBarImageColor3 = P.accent,
+            ScrollingDirection = Enum.ScrollingDirection.Y,
+            ZIndex = 41,
+        }, pop)
+        listLayout(scroll, 1)
         openPopup = pop
         openPopupAnchor = anchor
 
+        local rows = {}
+        local function isCurrent(item)
+            if multi then return table.find(current, item) ~= nil end
+            return item == current
+        end
+        local function refreshRow(entry)
+            local selected = isCurrent(entry.item)
+            entry.row.BackgroundColor3 = selected and P.element or P.card
+            entry.row.BackgroundTransparency = selected and 0 or 1
+            entry.row.TextColor3 = selected and P.text or P.sub
+            entry.curBar.Visible = selected
+        end
+
         for i, item in ipairs(items) do
-            local isCur = (item == current)
-            local row = button(pop, {
+            local row = button(scroll, {
                 Text = tostring(item),
                 TextSize = 13,
                 Size = UDim2.new(1, 0, 0, 26),
-                BackgroundColor3 = (isCur and P.element or P.card),
-                BackgroundTransparency = (isCur and 0 or 1),
-                TextColor3 = (isCur and P.text or P.sub),
+                BackgroundColor3 = P.card,
+                BackgroundTransparency = 1,
+                TextColor3 = P.sub,
                 LayoutOrder = i,
                 ZIndex = 41,
             })
             corner(row, 3)
             local rowPad = 14
             padAll(row, rowPad, 0, 8, 0)
-            if isCur then
-                local curBar = new("Frame", {
-                    BackgroundColor3 = P.accent,
-                    BackgroundTransparency = 0,
-                    BorderSizePixel = 0,
-                    Size = UDim2.new(0, 2, 1, -12),
-                    Position = UDim2.fromOffset(rowPad * -1 + 5, 6),
-                    ZIndex = 42,
-                }, row)
-                corner(curBar, 1)
-                vgrad(curBar, P.accentTop, P.accentBottom)
-            end
+            local curBar = new("Frame", {
+                BackgroundColor3 = P.accent,
+                BackgroundTransparency = 0,
+                BorderSizePixel = 0,
+                Size = UDim2.new(0, 2, 1, -12),
+                Position = UDim2.fromOffset(rowPad * -1 + 5, 6),
+                Visible = isCurrent(item),
+                ZIndex = 42,
+            }, row)
+            corner(curBar, 1)
+            vgrad(curBar, P.accentTop, P.accentBottom)
+            local entry = { item = item, row = row, curBar = curBar }
+            table.insert(rows, entry)
+            refreshRow(entry)
+
             row.MouseEnter:Connect(function()
                 row.BackgroundTransparency = 0
                 row.BackgroundColor3 = P.elementHover
                 row.TextColor3 = P.text
             end)
-            row.MouseLeave:Connect(function()
-                row.BackgroundColor3 = (isCur and P.element or P.card)
-                row.BackgroundTransparency = (isCur and 0 or 1)
-                row.TextColor3 = (isCur and P.text or P.sub)
-            end)
+            row.MouseLeave:Connect(function() refreshRow(entry) end)
             row.MouseButton1Click:Connect(function()
-                closePopup()
-                onPick(item)
+                if not multi then
+                    closePopup()
+                    onPick(item)
+                    return
+                end
+
+                local selected = {}
+                for _, value in ipairs(current) do selected[value] = true end
+                if exclusiveSet[item] then
+                    selected = { [item] = true }
+                else
+                    for value in pairs(exclusiveSet) do selected[value] = nil end
+                    if selected[item] then selected[item] = nil else selected[item] = true end
+                end
+
+                local nextValues = {}
+                for _, value in ipairs(items) do
+                    if selected[value] then table.insert(nextValues, value) end
+                end
+                current = nextValues
+                for _, rowEntry in ipairs(rows) do refreshRow(rowEntry) end
+                onPick(current)
             end)
         end
 
@@ -1994,7 +2048,8 @@ function Lib:CreateWindow(cfg)
     function TabProto:Dropdown(opts)
         opts = opts or {}
         local values = opts.Values or {}
-        local api = { Value = opts.Value or values[1] }
+        local multi = opts.Multi == true
+        local api = { Value = opts.Value or (multi and {} or values[1]), Multi = multi }
         local card, _, headLabel, bodyBox = makeCard(sectionParent(self), opts.Title or "")
         local _, holder, descLabel = makeRow(bodyBox, opts.Description, 150, 200)
 
@@ -2017,7 +2072,7 @@ function Lib:CreateWindow(cfg)
         corner(boxShadow, 3)
         padAll(box, 9, 0, 22, 0)
         local valueLbl = text(box, {
-            Text = tostring(api.Value),
+            Text = dropdownText(api.Value, multi),
             TextSize = 14,
             Size = UDim2.new(1, 0, 1, 0),
             TextTruncate = Enum.TextTruncate.AtEnd,
@@ -2046,11 +2101,11 @@ function Lib:CreateWindow(cfg)
             end
             showPopup(box, values, api.Value, function(picked)
                 api.Value = picked
-                valueLbl.Text = tostring(picked)
+                valueLbl.Text = dropdownText(picked, multi)
                 valueLbl.TextTransparency = 1
                 tween(valueLbl, 0.16, { TextTransparency = 0 })
                 if opts.Callback then task.spawn(opts.Callback, picked) end
-            end)
+            end, multi, opts.Exclusive)
         end)
 
         api.Frame = card
@@ -2058,7 +2113,7 @@ function Lib:CreateWindow(cfg)
         function api:SetDesc(v) if descLabel then descLabel.Text = v or "" end end
         function api:SetValue(v)
             api.Value = v
-            valueLbl.Text = tostring(v)
+            valueLbl.Text = dropdownText(v, multi)
         end
         function api:GetValue() return api.Value end
         return api
