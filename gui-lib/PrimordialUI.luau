@@ -423,10 +423,9 @@ function Lib:CreateWindow(cfg)
     gui.IgnoreGuiInset = true
     gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     gui.DisplayOrder = 100
-    local coreOk = pcall(function() gui.Parent = game:GetService("CoreGui") end)
-    if not coreOk or not gui.Parent then
-        gui.Parent = plr:WaitForChild("PlayerGui")
-    end
+    -- CoreGui needs the Plugin capability; gethui() (hidden UI) does not. Avoid CoreGui entirely.
+    if gethui then pcall(function() gui.Parent = gethui() end) end
+    if not gui.Parent then gui.Parent = plr:WaitForChild("PlayerGui") end
     Lib.GUI = gui
 
     local viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
