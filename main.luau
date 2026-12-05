@@ -17,6 +17,7 @@ local G = {
     ["93466613073564"] = { n = "Scoped FPS", f = "UnAim.luau" },
     ["114689356953798"] = { n = "Scoped FPS", f = "UnAim.luau" },
     ["85395484560711"] = { n = "Volleyball Legends", f = "Volleyball Legends Hitbox Expander.luau" },
+    ["73956553001240"] = { n = "Volleyball Legends", f = "Volleyball Legends Hitbox Expander.luau" },
 }
 
 local T: string? = nil
