@@ -21,23 +21,15 @@ local GameConfig = require(ReplicatedStorage.Configuration.Game)
 
 -- ============ GUI loader (same as Funky Friday) ============
 local LIB_URL = "https://raw.githubusercontent.com/iww-dev/iwakewar-scripts/refs/heads/main/gui-lib/PrimordialUI.luau"
-local WINDUI_URL = "https://raw.githubusercontent.com/Footagesus/WindUI/main/dist/main.lua"
-local GUI
-do
-  local ok, res = pcall(function() return loadstring(game:HttpGet(LIB_URL))() end)
-  if ok and type(res) == "table" and type(res.CreateWindow) == "function" then GUI = res
-  else
-    warn("[VolleyballLegends] PrimordialUI failed, falling back to WindUI")
-    GUI = loadstring(game:HttpGet(WINDUI_URL))(); GUI.__fallback = true
-  end
-end
+local GUI = loadstring(game:HttpGet(LIB_URL))()
 
 local Window = GUI:CreateWindow({
   Title = "iwakewar: Volleyball Legends", Subtitle = "by iwakewar team", Footer = "by iwakewar team",
-  Version = "v1.2", Folder = "iwakewar-volleyballlegends", Icon = "volleyball", Theme = "Rose",
+  Version = "v1.2", Folder = "iwakewar-volleyballlegends", Icon = "volleyball",
   Size = UDim2.fromOffset(520, 320),
 })
 local Tab = Window:Tab({ Title = "Ball Hitbox", Subtitle = "Expand + visualize" })
+Window:SelectTab(1)
 Tab:Section({ Title = "Hitbox" })
 
 -- ============ state ============
@@ -123,7 +115,7 @@ end
 -- ============ GUI ============
 Tab:Toggle({ Title = "Enable Hitbox Expander", Default = false, Callback = function(v) ExpandEnabled = v; apply() end })
 Tab:Slider({
-  Title = "Hitbox Multiplier", Default = 1, Min = 1, Max = 10, Step = 0.5,
+  Title = "Hitbox Multiplier", Value = 1, Min = 1, Max = 10,
   Callback = function(v) Multiplier = tonumber(v) or 1; apply() end,
 })
 Tab:Toggle({ Title = "Hitbox Visualizer", Default = false, Callback = function(v) Visualize = v; if not v then clearStaleViz() end; apply() end })
@@ -149,5 +141,5 @@ workspace.ChildAdded:Connect(function(c)
 end)
 
 clearStaleViz()
-if GUI.Notify then GUI:Notify({ Title = "Loaded", Content = "Ball Hitbox Expander", Duration = 4 }) end
+Window:Notify({ Title = "Loaded", Content = "Ball Hitbox Expander", Duration = 4 })
 print("[VolleyballLegends] loaded (iwakewar team)")

@@ -89,7 +89,7 @@ local function new(class, props, parent)
     if props then
         for k, v in pairs(props) do o[k] = v end
     end
-    if parent then pcall(function() o.Parent = parent end) end
+    if parent then o.Parent = parent end
     return o
 end
 
@@ -423,9 +423,10 @@ function Lib:CreateWindow(cfg)
     gui.IgnoreGuiInset = true
     gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     gui.DisplayOrder = 100
-    if gethui then pcall(function() gui.Parent = gethui() end) end
-    if not gui.Parent then local coreOk = pcall(function() gui.Parent = game:GetService("CoreGui") end) end
-    if not gui.Parent then gui.Parent = plr:WaitForChild("PlayerGui") end
+    local coreOk = pcall(function() gui.Parent = game:GetService("CoreGui") end)
+    if not coreOk or not gui.Parent then
+        gui.Parent = plr:WaitForChild("PlayerGui")
+    end
     Lib.GUI = gui
 
     local viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
@@ -987,9 +988,8 @@ function Lib:CreateWindow(cfg)
     ngui.ResetOnSpawn = false
     ngui.IgnoreGuiInset = false
     ngui.DisplayOrder = 120
-    if gethui then pcall(function() ngui.Parent = gethui() end) end
-    if not ngui.Parent then local nOk = pcall(function() ngui.Parent = game:GetService("CoreGui") end) end
-    if not ngui.Parent then ngui.Parent = plr:WaitForChild("PlayerGui") end
+    local nOk = pcall(function() ngui.Parent = game:GetService("CoreGui") end)
+    if not nOk or not ngui.Parent then ngui.Parent = plr:WaitForChild("PlayerGui") end
 
     local notifyHolder = new("Frame", {
         BackgroundTransparency = 1,
