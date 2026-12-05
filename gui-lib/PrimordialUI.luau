@@ -987,8 +987,8 @@ function Lib:CreateWindow(cfg)
     ngui.ResetOnSpawn = false
     ngui.IgnoreGuiInset = false
     ngui.DisplayOrder = 120
-    local nOk = pcall(function() ngui.Parent = game:GetService("CoreGui") end)
-    if not nOk or not ngui.Parent then ngui.Parent = plr:WaitForChild("PlayerGui") end
+    if gethui then pcall(function() ngui.Parent = gethui() end) end
+    if not ngui.Parent then ngui.Parent = plr:WaitForChild("PlayerGui") end
 
     local notifyHolder = new("Frame", {
         BackgroundTransparency = 1,
@@ -2369,8 +2369,8 @@ function Lib:Loader(cfg)
     gui.ResetOnSpawn = false
     gui.IgnoreGuiInset = true
     gui.DisplayOrder = cfg.DisplayOrder or 180
-    local ok = pcall(function() gui.Parent = game:GetService("CoreGui") end)
-    if not ok or not gui.Parent then gui.Parent = plr:WaitForChild("PlayerGui") end
+    if gethui then pcall(function() gui.Parent = gethui() end) end
+    if not gui.Parent then gui.Parent = plr:WaitForChild("PlayerGui") end
 
     local dim = new("Frame", {
         Name = "Dim",
